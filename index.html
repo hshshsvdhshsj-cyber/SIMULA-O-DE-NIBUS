@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Simulador de Ônibus - Versão 0.1</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    body { background-color: #1a1a1a; color: white; font-family: sans-serif; overflow: hidden; display: flex; flex-direction: column; height: 100vh; }
+    #menu { position: absolute; inset: 0; background: linear-gradient(135deg, #0d3b66, #1d6fa5); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 100; text-align: center; padding: 20px; }
+    #menu h1 { font-size: 2rem; margin-bottom: 8px; text-shadow: 2px 2px 4px rgba(0,0,0,0.5); }
+    .version-badge { background-color: #f4d35e; color: #0d3b66; font-weight: bold; padding: 4px 14px; border-radius: 20px; font-size: 0.95rem; margin-bottom: 20px; }
+    .btn-play { background-color: #2ec4b6; color: #fff; border: none; padding: 15px 45px; font-size: 1.3rem; font-weight: bold; border-radius: 12px; box-shadow: 0 5px 0 #1b7a71; cursor: pointer; }
+    .btn-play:active { transform: translateY(4px); box-shadow: 0 1px 0 #1b7a71; }
+    #hud { display: flex; justify-content: space-between; align-items: center; background-color: #222; padding: 8px 14px; font-size: 0.9rem; border-bottom: 2px solid #444; z-index: 10; }
+    .hud-item { display: flex; flex-direction: column; align-items: center; }
+    .hud-label { font-size: 0.7rem; color: #aaa; }
+    .hud-value { font-weight: bold; color: #f4d35e; }
+    .btn-restart-hud { background-color: #e63946; color: white; border: none; padding: 6px 10px; border-radius: 8px; font-size: 0.75rem; font-weight: bold; cursor: pointer; }
+    #game-container { position: relative; flex: 1; width: 100%; background-color: #3a7d44; overflow: hidden; }
+    canvas { display: block; width: 100%; height: 100%; }
+    #toast { position: absolute; top: 15px; left: 50%; transform: translateX(-50%); background-color: rgba(0, 0, 0, 0.85); color: #fff; padding: 8px 16px; border-radius: 20px; font-size: 0.85rem; font-weight: bold; pointer-events: none; opacity: 0; transition: opacity 0.3s; white-space: nowrap; border: 1px solid #f4d35e; }
+    #controls { height: 135px; background-color: #181818; border-top: 2px solid #333; display: flex; justify-content: space-between; align-items: center; padding: 10px 20px; }
+    .control-group { display: flex; gap: 12px; align-items: center; }
+    .ctrl-btn { background-color: #333; color: white; border: 2px solid #555; border-radius: 14px; font-weight: bold; display: flex; align-items: center; justify-content: center; cursor: pointer; touch-action: manipulation; }
+    .ctrl-btn:active, .ctrl-btn.active { background-color: #555; transform: scale(0.96); }
+    .btn-steer { width: 72px; height: 85px; font-size: 1.7rem; }
+    .btn-pedal { width: 75px; height: 95px; font-size: 0.85rem; flex-direction: column; text-align: center; }
+    .btn-brake { background-color: #9b2226; border-color: #ae2012; }
+    .btn-gas { background-color: #2b9348; border-color: #55a630; }
+  </style>
+</head>
+<body>
+  <div id="menu">
+    <h1>SIMULADOR DE ÔNIBUS</h1>
+    <div class="version-badge">VERSÃO 0.1</div>
+    <p style="margin-bottom: 25px; color: #d9ed92; max-width: 300px; line-height: 1.4;">
+      Pare dentro da área amarela nos pontos para embarcar os passageiros automaticamente!
+    </p>
+    <button class="btn-play" id="btn-start">JOGAR</button>
+  </div>
+
+  <div id="hud">
+    <div class="hud-item"><span class="hud-label">VELOCIDADE</span><span class="hud-value" id="hud-speed">0 km/h</span></div>
+    <div class="hud-item"><span class="hud-label">PASSAGEIROS</span><span class="hud-value" id="hud-pass">0 / 40</span></div>
+    <div class="hud-item"><span class="hud-label">DINHEIRO</span><span class="hud-value" id="hud-money">R$ 0</span></div>
+    <button class="btn-restart-hud" id="btn-reset">REINICIAR</button>
+  </div>
+
+  <div id="game-container">
+    <canvas id="gameCanvas"></canvas>
+    <div id="toast">Acelere para começar a viagem!</div>
+  </div>
+
+  <div id="controls">
+    <div class="control-group">
+      <button class="ctrl-btn btn-steer" id="btn-left">◀</button>
+      <button class="ctrl-btn btn-steer" id="btn-right">▶</button>
+    </div>
+    <div class="control-group">
+      <button class="ctrl-btn btn-pedal btn-brake" id="btn-brake">FREIO<br>/ RÉ</button>
+      <button class="ctrl-btn btn-pedal btn-gas" id="btn-gas">ACELERAR</button>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    let gameRunning = false;
+    let width = 300, height = 400;
+
+    const bus = { x: 0, y: 0, width: 44, height: 110, speed: 0, maxSpeed: 8, doorOpen: false, passengers: 0, maxPassengers: 40, money: 0, color: '#e63946' };
+    const keys = { left: false, right: false, gas: false, brake: false };
+    let roadOffset = 0, busStops = [], traffic = [];
+
+    function resize() {
+      const container = document.getElementById('game-container');
+      width = canvas.width = container.clientWidth || window.innerWidth;
+      height = canvas.height = container.clientHeight || (window.innerHeight - 180);
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      toast.innerText = msg;
+      toast.style.opacity = 1;
+      clearTimeout(toast.timer);
+      toast.timer = setTimeout(() => { toast.style.opacity = 0; }, 2200);
+    }
+
+    function spawnBusStop(yPos) {
+      const roadRight = width / 2 + 100;
+      busStops.push({ x: roadRight + 5, y: yPos, width: 26, height: 115, waiting: Math.floor(Math.random() * 5) + 2, served: false, boardingTimer: 0 });
+    }
+
+    function spawnTraffic(yPos) {
+      const lanes = [width / 2 - 60, width / 2 + 25];
+      const lane = lanes[Math.floor(Math.random() * lanes.length)];
+      const colors = ['#457b9d', '#f4a261', '#2a9d8f', '#e9c46a', '#ffffff'];
+      traffic.push({ x: lane, y: yPos, width: 36, height: 65, speed: Math.random() * 2 + 2, color: colors[Math.floor(Math.random() * colors.length)] });
+    }
+
+    function updateHUD() {
+      document.getElementById('hud-speed').innerText = Math.round(Math.abs(bus.speed) * 10) + ' km/h';
+      document.getElementById('hud-pass').innerText = bus.passengers + ' / ' + bus.maxPassengers;
+      document.getElementById('hud-money').innerText = 'R$ ' + bus.money;
+    }
+
+    function resetGame() {
+      resize();
+      bus.x = width / 2 + 25;
+      bus.y = height - 140;
+      bus.speed = 0;
+      bus.doorOpen = false;
+      bus.passengers = 0;
+      bus.money = 0;
+      busStops = [];
+      traffic = [];
+      spawnBusStop(-180);
+      spawnTraffic(-420);
+      updateHUD();
+      showToast('Viagem iniciada! Acelere!');
+    }
+
+    function startGame() {
+      document.getElementById('menu').style.display = 'none';
+      resetGame();
+      if (!gameRunning) {
+        gameRunning = true;
+        requestAnimationFrame(gameLoop);
+      }
+    }
+
+    function update() {
+      if (keys.gas) {
+        bus.speed = Math.min(bus.speed + 0.09, bus.maxSpeed);
+      } else if (keys.brake) {
+        bus.speed = Math.max(bus.speed - 0.18, -2.5);
+      } else {
+        if (bus.speed > 0) bus.speed = Math.max(0, bus.speed - 0.05);
+        if (bus.speed < 0) bus.speed = Math.min(0, bus.speed + 0.05);
+      }
+
+      if (Math.abs(bus.speed) > 0.1) {
+        const turnSpeed = 3.0 * (bus.speed > 0 ? 1 : -1);
+        if (keys.left) bus.x -= turnSpeed;
+        if (keys.right) bus.x += turnSpeed;
+      }
+
+      const roadLeft = width / 2 - 95;
+      const roadRight = width / 2 + 95 - bus.width;
+      if (bus.x < roadLeft) bus.x = roadLeft;
+      if (bus.x > roadRight) bus.x = roadRight;
+
+      roadOffset = (roadOffset + bus.speed * 2) % 60;
+
+      if (busStops.length === 0) spawnBusStop(-220);
+      bus.doorOpen = false;
+
+      for (let i = busStops.length - 1; i >= 0; i--) {
+        let stop = busStops[i];
+        stop.y += bus.speed * 2;
+        const inZoneY = Math.abs((bus.y + bus.height / 2) - (stop.y + stop.height / 2)) < 45;
+        const inZoneX = (bus.x + bus.width) >= (width / 2 + 45);
+        const isStopped = Math.abs(bus.speed) < 0.15;
+
+        if (inZoneY && inZoneX && !stop.served && isStopped) {
+          bus.doorOpen = true;
+          stop.boardingTimer++;
+          if (stop.boardingTimer >= 35) {
+            stop.served = true;
+            bus.doorOpen = false;
+            const boarded = Math.min(stop.waiting, bus.maxPassengers - bus.passengers);
+            const alighted = bus.passengers > 0 ? Math.floor(Math.random() * Math.min(3, bus.passengers)) : 0;
+            bus.passengers = bus.passengers - alighted + boarded;
+            const earned = boarded * 5;
+            bus.money += earned;
+            showToast('+' + boarded + ' passageiros! (+R$ ' + earned + ')');
+          }
+        } else {
+          stop.boardingTimer = 0;
+        }
+
+        if (stop.y > height + 120) busStops.splice(i, 1);
+      }
+
+      if (traffic.length < 2 && Math.random() < 0.015) spawnTraffic(-150);
+
+      for (let i = traffic.length - 1; i >= 0; i--) {
+        let car = traffic[i];
+        car.y += (bus.speed * 2) - car.speed;
+
+        if (bus.x < car.x + car.width - 5 && bus.x + bus.width - 5 > car.x && bus.y < car.y + car.height - 5 && bus.y + bus.height - 5 > car.y) {
+          bus.speed = 0;
+          bus.money = Math.max(0, bus.money - 10);
+          showToast('Batida! Multa de -R$ 10');
+          traffic.splice(i, 1);
+          continue;
+        }
+        if (car.y > height + 200 || car.y < -500) traffic.splice(i, 1);
+      }
+      updateHUD();
+    }
+
+    function draw() {
+      ctx.fillStyle = '#3a7d44';
+      ctx.fillRect(0, 0, width, height);
+
+      const roadWidth = 200;
+      const roadX = width / 2 - roadWidth / 2;
+
+      ctx.fillStyle = '#adb5bd';
+      ctx.fillRect(roadX - 28, 0, roadWidth + 56, height);
+
